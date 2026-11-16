@@ -1,16 +1,24 @@
-from pydantic import BaseModel
+from datetime import datetime
+from uuid import UUID
 
-class AppointmentBase(BaseModel):
-    patient_name: str
-    doctor_name: str
-    appointment_date: str
+from pydantic import Field
 
-class AppointmentCreate(AppointmentBase):
-    pass
+from app.core.schemas import APIModel
 
-class AppointmentResponse(AppointmentBase):
-    id: int
+
+class AppointmentCreate(APIModel):
+    slot_id: UUID
+    reason: str | None = Field(default=None, max_length=3000)
+
+
+class AppointmentRead(APIModel):
+    id: UUID
+    account_id: UUID
+    slot_id: UUID
     status: str
+    reason: str | None
+    created_at: datetime
 
-    class Config:
-        from_attributes = True
+
+class AppointmentUpdate(APIModel):
+    status: str = Field(pattern="^(cancelled|confirmed)$")

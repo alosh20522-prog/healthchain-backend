@@ -1,0 +1,36 @@
+services:
+  db:
+    # Keep the major version aligned with the existing postgres_data volume (initialized on PostgreSQL 15).
+    image: postgres:15-alpine
+    container_name: healthchain_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-healthchain}
+      POSTGRES_USER: ${POSTGRES_USER:-healthchain}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-healthchain_dev_only}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-healthchain} -d ${POSTGRES_DB:-healthchain}"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+
+  api:
+    build: .
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-healthchain}:${POSTGRES_PASSWORD:-healthchain_dev_only}@db:5432/${POSTGRES_DB:-healthchain}
+      JWT_SECRET: ${JWT_SECRET:-replace-this-secret-before-deployment}
+      JWT_EXPIRE_MINUTES: ${JWT_EXPIRE_MINUTES:-60}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://localhost:5173}
+    ports:
+      - "${API_PORT:-8000}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
