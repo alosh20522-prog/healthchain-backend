@@ -122,6 +122,12 @@ async def create_department(facility_id: UUID, data: DepartmentCreate, db: Async
 @router.post("/{facility_id}/staff", response_model=UserRead, status_code=201, summary="إضافة موظف إلى المنشأة")
 async def create_staff(facility_id: UUID, data: StaffCreateInput, db: AsyncSession = Depends(get_db), actor: User = Depends(get_current_user)):
     await require_facility_manager(db, actor, facility_id)
+    if data.department_id is not None:
+        department = await db.scalar(select(Department.id).where(
+            Department.id == data.department_id, Department.facility_id == facility_id,
+            Department.status == "active"))
+        if department is None:
+            raise HTTPException(422, "القسم غير موجود أو لا يتبع المنشأة المحددة")
     if data.role == "doctor" and (not data.license_number or not data.specialty or not data.qualification):
         raise HTTPException(422, "يلزم رقم الترخيص والتخصص والمؤهل للطبيب")
     existing = await db.scalar(select(User).where(User.email == data.email.lower()))

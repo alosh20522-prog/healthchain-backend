@@ -12,6 +12,8 @@ from app.modules.emergency.router import router as emergency_router
 from app.modules.facilities.router import router as facilities_router
 from app.modules.medical_records.router import router as medical_records_router
 from app.modules.users.router import doctors_router, router as auth_router, users_router
+from app.modules.assistant.router import router as assistant_router
+from app.modules.clinical.router import router as clinical_router
 from app import models  # noqa: F401
 
 
@@ -26,7 +28,7 @@ install_error_handlers(app)
 app.add_middleware(CORSMiddleware, allow_origins=[x.strip() for x in settings.cors_origins.split(",") if x.strip()],
                    allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
-for router in (auth_router, users_router, doctors_router, facilities_router, appointments_router, billing_router, medical_records_router, emergency_router):
+for router in (auth_router, users_router, doctors_router, facilities_router, appointments_router, billing_router, medical_records_router, emergency_router, assistant_router, clinical_router):
     app.include_router(router, prefix="/api/v1")
 
 

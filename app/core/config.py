@@ -11,6 +11,9 @@ class Settings(BaseSettings):
     jwt_secret: str = "change-this-development-secret-before-deployment"
     jwt_expire_minutes: int = 60
     cors_origins: str = "http://localhost:3000,http://localhost:5173"
+    medical_ai_api_key: str = ""
+    medical_ai_base_url: str = "https://api.openai.com/v1"
+    medical_ai_model: str = "gpt-4o-mini"
 
 
 settings = Settings()

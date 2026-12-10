@@ -10,6 +10,34 @@ FastAPI modular monolith for the graduation project, backed by PostgreSQL, SQLAl
    If the admin exists but its password is unknown, reset it with `docker compose exec api python -m app.cli reset-admin-password --email admin@example.com`.
 4. Open Swagger at `http://localhost:8000/docs`.
 
+### Seed the facility directory
+
+Start/recreate the API so Alembic applies schema upgrades. The catalog seed can add departments without a password; to also create demo doctor logins, copy `.env.example` to `.env` and set `SEED_DEMO_DOCTOR_PASSWORD` to a unique local-only password of at least 12 characters, then recreate the API so it receives the value:
+
+```powershell
+docker compose up -d --build api
+```
+
+To add the sample Sana'a facilities (review their contact details before public use), run:
+
+```powershell
+docker compose exec api python scripts/seed_sanaa_hospitals.py
+```
+
+Then seed departments for existing facilities and demo doctor accounts assigned to those departments:
+
+```powershell
+docker compose exec api python scripts/seed_core_catalog.py
+```
+
+The catalog seed is idempotent. Without `SEED_DEMO_DOCTOR_PASSWORD`, it only adds departments. Its doctor names and `DEMO-...` license numbers are fictional test data, not credentials or real professional records. For production, import facility-verified staff and license information instead. The demo password is shared across the generated seed accounts, so use this only in local development and rotate it before any deployment.
+
+To exercise the e-wallet request, reference validation, and manual confirmation without contacting a provider or transferring money, run the disposable smoke check. It removes its temporary users, appointment, invoice, and payment records when complete:
+
+```powershell
+docker compose exec api python scripts/smoke_test_wallet_flow.py
+```
+
 The API applies Alembic migrations before starting. PostgreSQL data is stored in the `postgres_data` volume. Never use the example secrets outside local development.
 
 When running Uvicorn directly on your computer, `DATABASE_URL` defaults to `127.0.0.1:5432`. When running through Compose, Compose overrides it to use the internal PostgreSQL service hostname `db`.
@@ -24,4 +52,4 @@ When running Uvicorn directly on your computer, `DATABASE_URL` defaults to `127.
 
 ## Current implementation boundary
 
-The first runnable backend iteration implements authentication, public facility/service/slot browsing, facility staff/service/slot management, appointment create/list/read/update/cancel with transactional invoices and idempotency, consent-scoped medical profiles/records, billing records, and public emergency requests/dispatch/status. Laboratory, radiology, prescriptions/dispensing, referrals/follow-ups, AI conversations, content moderation, contact inbox, notifications, audit/reporting, facility approval and staff invitation workflows are described in the API contract but remain follow-up modules.
+The backend implements authentication, facility/service/slot browsing, facility staff management, appointments and invoices, consent-scoped medical records, payment records with manual wallet reference/status tracking, emergency dispatch, rule-based symptom triage (`POST /api/v1/assistant/triage`), and an optional medical-only chat endpoint (`POST /api/v1/assistant/chat`). Configure `MEDICAL_AI_API_KEY`, `MEDICAL_AI_BASE_URL`, and `MEDICAL_AI_MODEL` in `.env` to activate chat; the configured provider receives the user's message. Chat and triage provide general information, not diagnosis or treatment. Laboratory workflows, automated e-wallet/provider transactions and callbacks, referrals/follow-ups, notifications, audit/reporting, and staff invitation workflows remain follow-up modules.

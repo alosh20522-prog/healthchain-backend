@@ -34,6 +34,25 @@ This contract was derived from `ERD_Final.drawio`, the activity/state diagrams, 
 
 `User` fields: `id, email, phone, full_name, role, status`. Public registration cannot create employee or admin roles. The initial admin is provisioned through the CLI; later staff accounts are created by a facility manager/admin.
 
+## AI symptom guidance — Implemented (rule-based prototype)
+
+| Method and path | Access | Request | Success | Behavior and limits |
+|---|---|---|---|---|
+| `POST /assistant/triage` | Public | `{symptoms: string[], age?, duration_days?}` | `200 {urgency, recommended_department, advice, emergency, disclaimer}` | Applies transparent keyword rules to suggest a department and flag selected emergency phrases. It does not diagnose, call an external AI service, or store submitted symptoms. A clinician must assess the patient; emergency symptoms should be referred to local emergency services immediately. |
+| `POST /assistant/chat` | Public | `{message: string}` | `200 {answer, medical_only, disclaimer}` | Conversational medical information endpoint. Uses the configured OpenAI-compatible chat completions provider, with a system instruction to stay within medicine/health topics and surface emergency warnings. Returns `503` until `MEDICAL_AI_API_KEY` is configured. Responses are informational, not diagnoses or prescriptions. |
+
+## Laboratory, prescriptions, and follow-up — Implemented (initial workflows)
+
+| Method and path | Access | Request / response | Behavior |
+|---|---|---|---|
+| `POST /lab/orders` | Facility doctor | `{patient_account_id, facility_id, test_name, clinical_notes?}` | Creates a lab request for an assigned facility. |
+| `GET /lab/orders` | Patient sees own; assigned lab/doctor staff see facility requests; admin sees all | `200 LabOrder[]` | Lists requests by role and assignment. |
+| `POST /lab/orders/{order_id}/result` | Assigned lab manager/technician | `{result_text}` | Records a result and completes the request. |
+| `POST /clinical/prescriptions` | Facility doctor | `{patient_account_id, facility_id, medication, instructions}` | Creates an electronic prescription record. |
+| `GET /clinical/prescriptions/me` | Authenticated patient | `200 Prescription[]` | Lists the patient's prescriptions. |
+| `POST /clinical/follow-ups` | Facility doctor | `{patient_account_id, appointment_id?, due_at, notes?}` | Creates a future follow-up. |
+| `GET /clinical/follow-ups/me` | Authenticated user | `200 FollowUp[]` | Patient sees own follow-ups; staff see follow-ups they created. |
+
 ## Hospitals, departments, staff, and services — Implemented
 
 | Method and path | Access | Query/body | Success | Behavior and errors |
@@ -67,14 +86,19 @@ This contract was derived from `ERD_Final.drawio`, the activity/state diagrams, 
 
 `Appointment`: `id, account_id, slot_id, status, reason, created_at`. Booking statuses currently used: `booked`, `confirmed`, `cancelled`, `completed`, `no_show`.
 
-## Invoices and payments — Implemented (payment provider integration is not included)
+## Invoices and payments — payment records implemented; provider integration is not included
 
 | Method and path | Access | Request | Success | Behavior and errors |
 |---|---|---|---|---|
 | `GET /billing/me/invoices` | Bearer | — | `200 Invoice[]` | Lists invoices for the caller's appointments. |
 | `GET /billing/invoices/{invoice_id}` | Owner or admin/facility manager/secretary | — | `200 Invoice` | Returns invoice snapshot. Other users receive `403`. |
-| `POST /billing/invoices/{invoice_id}/payments` | Invoice owner | `{method: "cash" | "card" | "wallet"}` plus `Idempotency-Key` | `201 Payment` | Opens a payment record. Cash is `awaiting_cashier`; card/wallet remain `pending` until a payment provider is integrated. This route does not charge a real card. |
-| `POST /billing/payments/{payment_id}/confirm` | Admin, facility manager, or secretary | — | `200 Payment` | Marks the payment and invoice paid. Production use must restrict this by facility assignment and provider callback/signature. |
+| `POST /billing/invoices/{invoice_id}/payments` | Invoice owner | `{method: "cash" | "card" | "wallet" | "jaib" | "floosak" | "onecash" | "jawali", transaction_reference?}` plus `Idempotency-Key` | `201 Payment` | Opens a payment record. Wallet selection creates a `pending` record; cash is `awaiting_cashier`. The API does not contact or charge a wallet provider. |
+| `PATCH /billing/payments/{payment_id}/status` | Admin, assigned facility manager, or secretary | `{status: "paid" | "failed" | "cancelled", transaction_reference?}` | `200 Payment` | Records a manually verified outcome. A wallet cannot become `paid` without a transaction reference. `method + transaction_reference` is unique. |
+| `POST /billing/payments/{payment_id}/confirm` | Admin, assigned facility manager, or secretary | Optional `{status: "paid", transaction_reference?}` | `200 Payment` | Backward-compatible confirmation endpoint; wallet payments require a transaction reference. Successful confirmation marks the invoice paid. |
+
+`Payment` fields include `id, invoice_id, amount, method, status, transaction_reference, created_at`. The supported wallet method values are API/schema options only. Real collection, provider callbacks, reversals, and automated reconciliation require a contracted and legally authorized provider integration. Do not treat a client-supplied reference as proof of payment; authorized staff must verify it against provider records before confirmation.
+
+Before enabling any listed wallet in a live service, verify current authorization and requirements with the relevant regulator and provider. A Central Bank of Yemen (Aden head office) notice dated 2024-06-26 directed banks and exchange companies not to deal with named unlicensed wallets, including Jaib, Jawali, and Floosak; the notice is [here](https://cby-ye.com/files/667c32dabd223.pdf). This project does not determine current licensing status and does not activate a live integration.
 
 ## Medical profiles, records, and consent — Implemented
 
@@ -104,6 +128,12 @@ The permission check uses explicit patient consent for clinician access. The aud
 |---|---|---|---|
 | `GET /` | Public | `200 {name, version, docs}` | Service identity and docs link. |
 | `GET /health/live` | Public | `200 {status: "alive"}` | Process liveness check; does not test PostgreSQL. |
+
+## Seed data and production data quality
+
+- `scripts/seed_core_catalog.py` idempotently adds department rows to existing facilities and links clearly fictional demo doctor accounts to the relevant facility and department. It only creates doctor accounts when `SEED_DEMO_DOCTOR_PASSWORD` is configured; it uses `example.test` emails and `DEMO-...` license values.
+- These are test fixtures, not real clinicians, license numbers, or facility-verified directory data. Replace/curate them from authorized facility records before production use. Seeded hospital contact information also needs facility verification.
+- Run migrations first, optionally seed the hospital directory, then run `python scripts/seed_core_catalog.py` inside the API container. See README for commands.
 
 ## Diagram-driven endpoint groups — Planned, not exposed yet
 

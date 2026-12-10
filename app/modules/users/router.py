@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import create_access_token, get_current_user, hash_password, require_roles, verify_password
-from app.models import DoctorProfile, StaffAssignment, User
+from app.models import Department, DoctorProfile, Facility, StaffAssignment, User
 from app.modules.users.schemas import (DoctorAssignmentInput, DoctorCreateInput, LoginInput, RegisterInput,
                                        TokenRead, UserProfileUpdate, UserRead, UserStatusUpdate)
 
@@ -99,9 +99,21 @@ async def update_user_status(user_id: UUID, data: UserStatusUpdate, db: AsyncSes
 doctors_router = APIRouter(prefix="/users", tags=["الأطباء"])
 
 
+async def validate_doctor_assignment_target(db: AsyncSession, facility_id: UUID, department_id: UUID | None) -> None:
+    if await db.get(Facility, facility_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "المنشأة غير موجودة")
+    if department_id is not None:
+        department = await db.scalar(select(Department.id).where(
+            Department.id == department_id, Department.facility_id == facility_id,
+            Department.status == "active"))
+        if department is None:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "القسم غير موجود أو لا يتبع المنشأة المحددة")
+
+
 @doctors_router.post("/doctor", response_model=UserRead, status_code=status.HTTP_201_CREATED,
                      summary="إنشاء حساب طبيب وربطه بمنشأة")
 async def create_doctor(data: DoctorCreateInput, db: AsyncSession = Depends(get_db), actor: User = Depends(get_current_user)):
+    await validate_doctor_assignment_target(db, data.facility_id, data.department_id)
     if actor.role != "admin":
         manager = await db.scalar(select(StaffAssignment.id).where(
             StaffAssignment.account_id == actor.id, StaffAssignment.facility_id == data.facility_id,
@@ -137,6 +149,7 @@ async def assign_existing_user_as_doctor(
     actor: User = Depends(get_current_user),
 ):
     """An admin or the facility's manager can assign an existing patient account as a doctor."""
+    await validate_doctor_assignment_target(db, data.facility_id, data.department_id)
     if actor.id == user_id:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "لا يمكنك منح حسابك صلاحية طبيب بنفسك")
     if actor.role != "admin":
